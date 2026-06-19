@@ -1,0 +1,1296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>Sentinel — Smart Surveillance</title>
+<link href="https://fonts.googleapis.com/css2?family=Space+Mono:wght@400;700&family=Bebas+Neue&family=DM+Sans:wght@300;400;500;600&display=swap" rel="stylesheet"/>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/socket.io/4.7.2/socket.io.min.js"></script>
+<style>
+/* ── RESET ── */
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0}
+
+/* ── TOKENS ── */
+:root{
+  --bg:          #0a0c0f;
+  --surface:     #111318;
+  --surface2:    #181c23;
+  --border:      #1f2430;
+  --border2:     #2a3040;
+  --text:        #e8eaf0;
+  --sub:         #7a8296;
+  --dim:         #3d4558;
+
+  --red:         #ff2d3a;
+  --red-dim:     rgba(255,45,58,0.12);
+  --red-glow:    0 0 24px rgba(255,45,58,0.25);
+  --green:       #00d97e;
+  --green-dim:   rgba(0,217,126,0.1);
+  --amber:       #f5a623;
+  --amber-dim:   rgba(245,166,35,0.1);
+  --blue:        #4d9fff;
+
+  --human:       #ff2d3a;
+  --animal:      #00d97e;
+  --vehicle:     #f5a623;
+
+  --font-body:   'DM Sans', sans-serif;
+  --font-mono:   'Space Mono', monospace;
+  --font-display:'Bebas Neue', cursive;
+
+  --r:           6px;
+  --r2:          10px;
+  --r3:          14px;
+}
+
+html,body{height:100%;background:var(--bg);color:var(--text);font-family:var(--font-body);overflow:hidden}
+
+/* ── NOISE OVERLAY ── */
+body::before{
+  content:'';position:fixed;inset:0;
+  background-image:url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.04'/%3E%3C/svg%3E");
+  pointer-events:none;z-index:9999;opacity:.4
+}
+
+/* ─────────────────────────────────────────────
+   TOPBAR
+───────────────────────────────────────────── */
+.topbar{
+  height:52px;background:var(--surface);
+  border-bottom:1px solid var(--border);
+  display:flex;align-items:center;padding:0 24px;gap:0;
+  position:sticky;top:0;z-index:200;
+}
+
+.logo{
+  display:flex;align-items:center;gap:12px;margin-right:auto;
+  text-decoration:none;
+}
+.logo-mark{
+  width:30px;height:30px;background:var(--red);border-radius:var(--r);
+  display:flex;align-items:center;justify-content:center;
+  box-shadow:var(--red-glow);
+  flex-shrink:0;
+}
+.logo-mark svg{stroke:#fff;stroke-width:2.2}
+.logo-name{
+  font-family:var(--font-display);font-size:22px;letter-spacing:2px;
+  color:var(--text);line-height:1;
+}
+.logo-tag{
+  font-family:var(--font-mono);font-size:9px;color:var(--dim);
+  letter-spacing:1px;border:1px solid var(--border2);padding:2px 6px;
+  border-radius:3px;align-self:center;
+}
+
+/* NAV TABS */
+.nav-tabs{display:flex;align-items:stretch;gap:2px;height:100%;margin:0 32px}
+.nav-tab{
+  display:flex;align-items:center;gap:8px;padding:0 20px;
+  font-family:var(--font-mono);font-size:11px;letter-spacing:0.5px;
+  color:var(--sub);cursor:pointer;border:none;background:none;
+  border-bottom:2px solid transparent;transition:all .2s;white-space:nowrap;
+}
+.nav-tab:hover{color:var(--text)}
+.nav-tab.active{color:var(--text);border-bottom-color:var(--red)}
+.nav-tab svg{opacity:.6;transition:opacity .2s}
+.nav-tab.active svg,.nav-tab:hover svg{opacity:1}
+.tab-dot{
+  width:6px;height:6px;border-radius:50%;background:var(--red);
+  animation:pulse 2s infinite;display:none;
+}
+.nav-tab.active .tab-dot{display:block}
+@keyframes pulse{0%,100%{opacity:1;transform:scale(1)}50%{opacity:.4;transform:scale(.8)}}
+
+/* TOPBAR RIGHT */
+.topbar-right{display:flex;align-items:center;gap:16px}
+.sys-time{
+  font-family:var(--font-mono);font-size:11px;
+  color:var(--sub);display:flex;align-items:center;gap:8px;
+}
+.sys-time b{color:var(--text)}
+.conn-pill{
+  display:flex;align-items:center;gap:7px;
+  padding:5px 12px;border-radius:20px;
+  border:1px solid var(--border2);
+  font-family:var(--font-mono);font-size:10px;
+  background:var(--surface2);color:var(--sub);
+  transition:all .3s;
+}
+.conn-pill.live{
+  border-color:rgba(0,217,126,0.3);
+  background:var(--green-dim);color:var(--green);
+}
+.conn-pill.offline{
+  border-color:rgba(255,45,58,0.3);
+  background:var(--red-dim);color:var(--red);
+}
+.conn-pip{width:6px;height:6px;border-radius:50%;background:currentColor}
+.conn-pip.blink{animation:blink 1.4s ease-in-out infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.2}}
+
+/* ─────────────────────────────────────────────
+   PAGES
+───────────────────────────────────────────── */
+.page{display:none;height:calc(100vh - 52px);overflow:hidden}
+.page.active{display:flex}
+
+/* ─────────────────────────────────────────────
+   PAGE 1 — VIDEO STREAM
+───────────────────────────────────────────── */
+#page-stream{flex-direction:row}
+
+/* Sidebar */
+.stream-sidebar{
+  width:300px;flex-shrink:0;
+  background:var(--surface);border-right:1px solid var(--border);
+  display:flex;flex-direction:column;overflow:hidden;
+}
+.sidebar-head{
+  padding:20px 22px 16px;border-bottom:1px solid var(--border);flex-shrink:0;
+}
+.sidebar-section-title{
+  font-family:var(--font-mono);font-size:9px;
+  letter-spacing:2px;text-transform:uppercase;color:var(--dim);
+}
+.sidebar-body{flex:1;overflow-y:auto;padding:20px 22px}
+.sidebar-body::-webkit-scrollbar{width:3px}
+.sidebar-body::-webkit-scrollbar-thumb{background:var(--border2);border-radius:2px}
+
+/* Camera preview */
+.cam-preview-wrap{
+  background:var(--bg);border:1px solid var(--border);
+  border-radius:var(--r2);overflow:hidden;
+  aspect-ratio:16/9;position:relative;
+  display:flex;align-items:center;justify-content:center;
+}
+.cam-corner{position:absolute;width:16px;height:16px;border-color:var(--red)}
+.cam-corner.tl{top:8px;left:8px;border-top:2px solid;border-left:2px solid}
+.cam-corner.tr{top:8px;right:8px;border-top:2px solid;border-right:2px solid}
+.cam-corner.bl{bottom:8px;left:8px;border-bottom:2px solid;border-left:2px solid}
+.cam-corner.br{bottom:8px;right:8px;border-bottom:2px solid;border-right:2px solid}
+.cam-badge{
+  position:absolute;top:10px;left:12px;
+  display:flex;align-items:center;gap:5px;
+  background:rgba(0,0,0,.7);backdrop-filter:blur(6px);
+  padding:3px 9px;border-radius:3px;
+  font-family:var(--font-mono);font-size:9px;color:#fff;z-index:3;
+}
+.rec-dot{width:5px;height:5px;border-radius:50%;background:var(--red);animation:blink 1s infinite}
+.stream-badge-live{
+  position:absolute;top:10px;right:12px;
+  background:rgba(0,217,126,.85);
+  padding:3px 8px;border-radius:3px;
+  font-family:var(--font-mono);font-size:9px;color:#000;font-weight:700;
+  z-index:3;display:none;
+}
+.cam-idle-state{
+  display:flex;flex-direction:column;align-items:center;gap:8px;
+  position:relative;z-index:2;padding:20px;
+}
+.cam-ring{
+  width:44px;height:44px;
+  border:1px dashed var(--border2);border-radius:50%;
+  display:flex;align-items:center;justify-content:center;
+}
+.cam-ring svg{stroke:var(--dim);stroke-width:1.5}
+.cam-idle-txt{font-family:var(--font-mono);font-size:9px;color:var(--dim)}
+#stream-img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none;z-index:1}
+#stream-err{
+  position:absolute;inset:0;display:none;
+  flex-direction:column;align-items:center;justify-content:center;
+  gap:6px;background:var(--bg);z-index:4;
+}
+#stream-err-ico{font-size:28px}
+#stream-err-detail{font-family:var(--font-mono);font-size:9px;color:var(--red)}
+
+/* Form elements */
+.form-block{margin-top:20px}
+.form-label{
+  font-family:var(--font-mono);font-size:9px;
+  letter-spacing:1.5px;text-transform:uppercase;
+  color:var(--dim);margin-bottom:8px;display:block;
+}
+.input-row{display:flex;gap:6px}
+.url-input{
+  flex:1;font-family:var(--font-mono);font-size:11px;
+  background:var(--bg);border:1px solid var(--border2);
+  border-radius:var(--r);padding:9px 12px;color:var(--text);
+  outline:none;transition:border-color .15s,box-shadow .15s;
+}
+.url-input:focus{border-color:var(--red);box-shadow:0 0 0 2px var(--red-dim)}
+.url-input::placeholder{color:var(--dim)}
+.btn{
+  font-family:var(--font-mono);font-size:10px;font-weight:700;
+  padding:9px 16px;border-radius:var(--r);border:none;cursor:pointer;
+  transition:all .15s;white-space:nowrap;letter-spacing:.5px;
+}
+.btn-primary{background:var(--red);color:#fff}
+.btn-primary:hover{background:#ff4550;box-shadow:var(--red-glow)}
+.btn-primary.stop{background:var(--border2);color:var(--sub)}
+.btn-primary.stop:hover{background:var(--border2);box-shadow:none}
+.btn-ghost{
+  background:var(--bg);border:1px solid var(--border2);
+  color:var(--sub);width:100%;
+}
+.btn-ghost:hover{border-color:var(--amber);color:var(--amber)}
+
+/* Presets */
+.presets-grid{display:flex;flex-wrap:wrap;gap:4px;margin-top:10px}
+.preset{
+  font-family:var(--font-mono);font-size:9px;
+  padding:4px 8px;border-radius:4px;
+  border:1px solid var(--border2);background:var(--bg);
+  color:var(--sub);cursor:pointer;transition:all .15s;
+}
+.preset:hover{border-color:var(--blue);color:var(--blue)}
+
+/* Divider */
+.divider{
+  height:1px;background:var(--border);
+  margin:20px 0;position:relative;
+}
+.divider::after{
+  content:attr(data-label);position:absolute;
+  top:50%;left:50%;transform:translate(-50%,-50%);
+  background:var(--surface);padding:0 8px;
+  font-family:var(--font-mono);font-size:9px;
+  letter-spacing:1px;color:var(--dim);
+}
+
+/* Scan results */
+.scan-box{
+  border:1px solid var(--border);border-radius:var(--r2);
+  overflow:hidden;margin-top:12px;display:none;
+}
+.scan-box-head{
+  font-family:var(--font-mono);font-size:9px;letter-spacing:1px;
+  text-transform:uppercase;color:var(--dim);
+  padding:7px 12px;border-bottom:1px solid var(--border);
+  background:var(--surface2);
+}
+.scan-item{
+  display:flex;align-items:center;gap:8px;padding:8px 12px;
+  border-bottom:1px solid var(--border);background:none;
+  border-left:none;border-right:none;border-top:none;
+  width:100%;text-align:left;cursor:pointer;transition:background .1s;
+}
+.scan-item:last-child{border-bottom:none}
+.scan-item:hover{background:var(--surface2)}
+.scan-pip{width:6px;height:6px;border-radius:50%;flex-shrink:0}
+.scan-pip.ok{background:var(--green)}
+.scan-pip.warn{background:var(--amber)}
+.scan-url-txt{font-family:var(--font-mono);font-size:10px;color:var(--text);flex:1}
+.scan-ct{font-family:var(--font-mono);font-size:9px;color:var(--dim)}
+.scan-none{font-family:var(--font-mono);font-size:10px;color:var(--red);padding:12px;line-height:1.6}
+
+/* Stream hint */
+.hint{
+  font-family:var(--font-mono);font-size:9px;color:var(--dim);
+  line-height:1.7;margin-top:10px;
+  padding:10px 12px;background:var(--bg);
+  border:1px solid var(--border);border-radius:var(--r);
+}
+.hint b{color:var(--sub)}
+
+/* Demo notice */
+.demo-notice{
+  margin-top:12px;
+  border:1px solid rgba(245,166,35,.3);
+  background:rgba(245,166,35,.06);
+  border-radius:var(--r2);padding:10px 14px;
+  font-family:var(--font-mono);font-size:10px;color:var(--amber);
+  display:none;
+}
+
+/* ── MAIN VIDEO AREA ── */
+.stream-main{
+  flex:1;display:flex;flex-direction:column;
+  background:var(--bg);overflow:hidden;
+}
+.stream-header{
+  display:flex;align-items:center;gap:14px;padding:16px 24px;
+  border-bottom:1px solid var(--border);flex-shrink:0;
+}
+.stream-header-title{
+  font-family:var(--font-display);font-size:24px;letter-spacing:2px;color:var(--text);
+}
+.status-row{display:flex;align-items:center;gap:10px;margin-left:auto}
+.status-tag{
+  font-family:var(--font-mono);font-size:9px;
+  padding:4px 10px;border-radius:20px;
+  border:1px solid var(--border2);color:var(--sub);background:var(--surface);
+}
+.status-tag.on{
+  border-color:rgba(0,217,126,.3);background:var(--green-dim);color:var(--green);
+}
+.status-tag.err{
+  border-color:rgba(255,45,58,.3);background:var(--red-dim);color:var(--red);
+}
+
+.stream-viewport{
+  flex:1;display:flex;align-items:center;justify-content:center;
+  padding:24px;position:relative;overflow:hidden;
+}
+.viewport-frame{
+  width:100%;height:100%;max-width:100%;max-height:100%;
+  position:relative;border-radius:var(--r3);overflow:hidden;
+  background:#000;border:1px solid var(--border2);
+  display:flex;align-items:center;justify-content:center;
+}
+/* scanning line */
+.scan-line{
+  position:absolute;top:0;left:0;right:0;height:2px;
+  background:linear-gradient(90deg,transparent,var(--red),transparent);
+  animation:scanline 3s linear infinite;display:none;opacity:.6;z-index:5;
+}
+@keyframes scanline{0%{top:0}100%{top:100%}}
+.big-corners .cam-corner{width:24px;height:24px}
+
+.viewport-idle{
+  display:flex;flex-direction:column;align-items:center;
+  justify-content:center;gap:16px;
+}
+.viewport-idle-ring{
+  width:80px;height:80px;border:1px dashed var(--border2);
+  border-radius:50%;display:flex;align-items:center;justify-content:center;
+  animation:spin 12s linear infinite;
+}
+@keyframes spin{from{transform:rotate(0deg)}to{transform:rotate(360deg)}}
+.viewport-idle-ring svg{stroke:var(--dim);stroke-width:1;animation:spin 12s linear infinite reverse}
+.viewport-idle-title{font-family:var(--font-display);font-size:36px;letter-spacing:3px;color:var(--dim)}
+.viewport-idle-sub{font-family:var(--font-mono);font-size:11px;color:var(--dim)}
+
+#main-stream-img{width:100%;height:100%;object-fit:contain;display:none}
+#main-stream-err{
+  display:none;flex-direction:column;align-items:center;
+  justify-content:center;gap:10px;
+}
+#main-stream-err span:first-child{font-family:var(--font-display);font-size:40px;color:var(--red)}
+#main-stream-err span:last-child{font-family:var(--font-mono);font-size:11px;color:var(--sub)}
+
+/* Info bar below viewport */
+.stream-infobar{
+  padding:12px 24px;border-top:1px solid var(--border);flex-shrink:0;
+  display:flex;align-items:center;gap:24px;
+}
+.info-chip{
+  font-family:var(--font-mono);font-size:10px;color:var(--sub);
+  display:flex;align-items:center;gap:6px;
+}
+.info-chip b{color:var(--text);font-weight:400}
+.info-sep{width:1px;height:16px;background:var(--border)}
+
+/* ─────────────────────────────────────────────
+   PAGE 2 — DETECTION
+───────────────────────────────────────────── */
+#page-detect{flex-direction:row}
+
+/* Left stats panel */
+.detect-aside{
+  width:280px;flex-shrink:0;background:var(--surface);
+  border-right:1px solid var(--border);
+  display:flex;flex-direction:column;overflow:hidden;
+}
+.detect-aside-head{
+  padding:20px 22px 16px;border-bottom:1px solid var(--border);flex-shrink:0;
+}
+.detect-aside-body{flex:1;overflow-y:auto;padding:20px 22px}
+.detect-aside-body::-webkit-scrollbar{width:3px}
+.detect-aside-body::-webkit-scrollbar-thumb{background:var(--border2)}
+
+/* Stat cards */
+.stat-cards{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.stat-card{
+  background:var(--bg);border:1px solid var(--border);
+  border-radius:var(--r2);padding:14px 12px;
+  position:relative;overflow:hidden;
+}
+.stat-card::before{
+  content:'';position:absolute;bottom:0;left:0;right:0;
+  height:2px;background:var(--accent,var(--red));
+  opacity:.6;
+}
+.stat-card.total{--accent:linear-gradient(90deg,var(--red),var(--amber))}
+.stat-card.human{--accent:var(--human)}
+.stat-card.animal{--accent:var(--animal)}
+.stat-card.vehicle{--accent:var(--vehicle)}
+.stat-val{
+  font-family:var(--font-display);font-size:38px;
+  line-height:1;margin-bottom:4px;
+}
+.stat-card.total .stat-val{color:var(--text)}
+.stat-card.human .stat-val{color:var(--human)}
+.stat-card.animal .stat-val{color:var(--animal)}
+.stat-card.vehicle .stat-val{color:var(--vehicle)}
+.stat-key{font-family:var(--font-mono);font-size:9px;letter-spacing:1.5px;text-transform:uppercase;color:var(--dim)}
+
+/* Timeline */
+.timeline{margin-top:6px;display:flex;flex-direction:column;gap:6px}
+.tl-row{
+  display:flex;align-items:flex-start;gap:10px;
+  padding:9px 11px;background:var(--bg);
+  border:1px solid var(--border);border-radius:var(--r);
+  animation:slideUp .3s ease;
+}
+@keyframes slideUp{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}
+.tl-pip{width:7px;height:7px;border-radius:50%;flex-shrink:0;margin-top:3px}
+.tl-pip.Human{background:var(--human);box-shadow:0 0 8px rgba(255,45,58,.5)}
+.tl-pip.Animal{background:var(--animal)}
+.tl-pip.Vehicle{background:var(--vehicle)}
+.tl-label{font-family:var(--font-mono);font-size:10px;color:var(--text)}
+.tl-meta{font-family:var(--font-mono);font-size:9px;color:var(--dim)}
+
+/* Syslog */
+.syslog-wrap{
+  border:1px solid var(--border);border-radius:var(--r2);
+  overflow:hidden;margin-top:6px;
+}
+.syslog-head{
+  font-family:var(--font-mono);font-size:9px;letter-spacing:1.5px;
+  text-transform:uppercase;color:var(--dim);
+  padding:7px 12px;background:var(--surface2);
+  border-bottom:1px solid var(--border);
+}
+.syslog{
+  padding:10px;max-height:160px;overflow-y:auto;
+  display:flex;flex-direction:column;gap:3px;
+  background:var(--bg);
+}
+.syslog::-webkit-scrollbar{width:3px}
+.syslog::-webkit-scrollbar-thumb{background:var(--border2)}
+.log-row{display:flex;gap:8px;line-height:1.6}
+.log-t{font-family:var(--font-mono);font-size:9px;color:var(--dim);flex-shrink:0}
+.log-m{font-family:var(--font-mono);font-size:10px;color:var(--sub)}
+.log-m.ok{color:var(--green)}
+.log-m.err{color:var(--red)}
+.log-m.warn{color:var(--amber)}
+
+/* ── DETECTION FEED ── */
+.detect-feed-wrap{
+  flex:1;display:flex;flex-direction:column;
+  background:var(--bg);overflow:hidden;
+}
+.detect-feed-header{
+  display:flex;align-items:center;gap:12px;padding:16px 24px;
+  border-bottom:1px solid var(--border);flex-shrink:0;
+}
+.detect-feed-title{font-family:var(--font-display);font-size:24px;letter-spacing:2px}
+.detect-meta{
+  font-family:var(--font-mono);font-size:10px;color:var(--dim);
+  display:flex;align-items:center;gap:6px;
+}
+.btn-sm{
+  font-family:var(--font-mono);font-size:9px;letter-spacing:.5px;
+  padding:5px 12px;border-radius:var(--r);border:1px solid var(--border2);
+  background:var(--surface);color:var(--sub);cursor:pointer;transition:all .15s;
+}
+.btn-sm:hover{border-color:var(--red);color:var(--red)}
+
+.detect-feed{
+  flex:1;overflow-y:auto;padding:20px 24px;
+  display:flex;flex-direction:column;gap:10px;
+}
+.detect-feed::-webkit-scrollbar{width:4px}
+.detect-feed::-webkit-scrollbar-thumb{background:var(--border2);border-radius:2px}
+
+/* Empty state */
+.empty-state{
+  flex:1;display:flex;flex-direction:column;
+  align-items:center;justify-content:center;gap:14px;
+  padding:60px 20px;text-align:center;
+}
+.empty-ico{
+  width:72px;height:72px;border:1px dashed var(--border2);
+  border-radius:var(--r3);display:flex;align-items:center;
+  justify-content:center;font-size:30px;
+}
+.empty-title{font-family:var(--font-display);font-size:28px;letter-spacing:2px;color:var(--sub)}
+.empty-sub{font-family:var(--font-mono);font-size:10px;color:var(--dim)}
+
+/* Alert cards */
+.alert-card{
+  background:var(--surface);border:1px solid var(--border);
+  border-radius:var(--r2);padding:16px 18px 14px;
+  display:flex;align-items:flex-start;gap:14px;
+  animation:cardIn .35s cubic-bezier(.22,1,.36,1);
+  position:relative;overflow:hidden;
+  transition:box-shadow .2s,border-color .2s;
+}
+.alert-card:hover{box-shadow:0 4px 24px rgba(0,0,0,.3)}
+@keyframes cardIn{from{opacity:0;transform:translateY(-8px)}to{opacity:1;transform:translateY(0)}}
+.alert-card.Human{border-color:rgba(255,45,58,.25);background:rgba(255,45,58,.04)}
+.alert-card.Animal{border-color:rgba(0,217,126,.2);background:rgba(0,217,126,.03)}
+.alert-card.Vehicle{border-color:rgba(245,166,35,.2);background:rgba(245,166,35,.03)}
+.alert-stripe{
+  position:absolute;left:0;top:0;bottom:0;width:3px;
+}
+.Human .alert-stripe{background:var(--human)}
+.Animal .alert-stripe{background:var(--animal)}
+.Vehicle .alert-stripe{background:var(--vehicle)}
+.alert-ico{
+  width:44px;height:44px;flex-shrink:0;
+  border-radius:var(--r2);display:flex;align-items:center;
+  justify-content:center;font-size:22px;
+  background:var(--surface2);border:1px solid var(--border2);
+}
+.alert-body{flex:1;min-width:0}
+.alert-title{
+  font-family:var(--font-display);font-size:18px;letter-spacing:1px;
+}
+.Human .alert-title{color:var(--human)}
+.Animal .alert-title{color:var(--animal)}
+.Vehicle .alert-title{color:var(--vehicle)}
+.alert-sub{
+  font-family:var(--font-mono);font-size:10px;
+  color:var(--sub);margin-top:3px;
+}
+.tags{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+.tag{
+  font-family:var(--font-mono);font-size:9px;
+  padding:3px 9px;border-radius:3px;
+  border:1px solid var(--border2);
+  background:var(--surface2);color:var(--sub);
+}
+.tag.conf{font-weight:700}
+.Human .tag.conf{border-color:rgba(255,45,58,.4);color:var(--human);background:var(--red-dim)}
+.Animal .tag.conf{border-color:rgba(0,217,126,.3);color:var(--animal);background:var(--green-dim)}
+.Vehicle .tag.conf{border-color:rgba(245,166,35,.3);color:var(--amber);background:var(--amber-dim)}
+.alert-time{font-family:var(--font-mono);font-size:9px;color:var(--dim);flex-shrink:0;padding-top:2px}
+
+/* ── RIGHT PANEL (Detect page) ── */
+.detect-right{
+  width:260px;flex-shrink:0;background:var(--surface);
+  border-left:1px solid var(--border);
+  display:flex;flex-direction:column;overflow:hidden;
+}
+.detect-right-head{
+  padding:20px 20px 16px;border-bottom:1px solid var(--border);flex-shrink:0;
+}
+.detect-right-body{flex:1;overflow-y:auto;padding:16px 20px}
+.detect-right-body::-webkit-scrollbar{width:3px}
+.detect-right-body::-webkit-scrollbar-thumb{background:var(--border2)}
+
+/* Bar chart mini */
+.bar-chart{display:flex;flex-direction:column;gap:10px;margin-top:6px}
+.bar-row{display:flex;flex-direction:column;gap:4px}
+.bar-label-row{display:flex;align-items:center;justify-content:space-between}
+.bar-label{font-family:var(--font-mono);font-size:9px;color:var(--sub);text-transform:uppercase;letter-spacing:1px}
+.bar-val{font-family:var(--font-mono);font-size:10px;color:var(--text)}
+.bar-track{height:4px;background:var(--border);border-radius:2px;overflow:hidden}
+.bar-fill{height:100%;border-radius:2px;transition:width .5s cubic-bezier(.22,1,.36,1)}
+.bar-fill.human{background:var(--human);box-shadow:0 0 8px rgba(255,45,58,.4)}
+.bar-fill.animal{background:var(--animal);box-shadow:0 0 8px rgba(0,217,126,.3)}
+.bar-fill.vehicle{background:var(--vehicle)}
+
+/* ── TOASTS ── */
+#toasts{
+  position:fixed;top:64px;right:20px;z-index:9000;
+  display:flex;flex-direction:column;gap:8px;pointer-events:none;
+}
+.toast{
+  display:flex;align-items:center;gap:12px;
+  background:var(--surface);border:1px solid var(--border2);
+  border-radius:var(--r2);padding:12px 18px;min-width:280px;
+  box-shadow:0 8px 40px rgba(0,0,0,.4);
+  animation:tIn .4s cubic-bezier(.22,1,.36,1),tOut .3s ease 2.8s forwards;
+  pointer-events:all;
+}
+.toast.Human{border-color:rgba(255,45,58,.4);background:rgba(255,45,58,.06)}
+.toast.Animal{border-color:rgba(0,217,126,.3);background:rgba(0,217,126,.05)}
+.toast.Vehicle{border-color:rgba(245,166,35,.3);background:rgba(245,166,35,.05)}
+.toast-ico{font-size:22px}
+.toast-label{font-family:var(--font-display);font-size:16px;letter-spacing:1px}
+.Human .toast-label{color:var(--human)}
+.Animal .toast-label{color:var(--animal)}
+.Vehicle .toast-label{color:var(--vehicle)}
+.toast-sub{font-family:var(--font-mono);font-size:9px;color:var(--sub);margin-top:2px}
+@keyframes tIn{from{opacity:0;transform:translateX(30px)}to{opacity:1;transform:translateX(0)}}
+@keyframes tOut{from{opacity:1}to{opacity:0;pointer-events:none}}
+</style>
+</head>
+<body>
+
+<!-- ══════════════════════════════════════════
+     TOPBAR
+═══════════════════════════════════════════ -->
+<div class="topbar">
+  <div class="logo">
+    <div class="logo-mark">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none">
+        <path d="M12 2l8 4v6c0 5-3.5 9-8 10C8.5 21 5 17 4 12V6l8-4z"/>
+      </svg>
+    </div>
+    <span class="logo-name">Sentinel</span>
+    <span class="logo-tag">v2.0</span>
+  </div>
+
+  <nav class="nav-tabs">
+    <button class="nav-tab active" id="tab-stream" onclick="showPage('stream')">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <rect x="2" y="3" width="20" height="14" rx="2"/>
+        <path d="M8 21h8M12 17v4"/>
+      </svg>
+      Video Stream
+      <div class="tab-dot"></div>
+    </button>
+    <button class="nav-tab" id="tab-detect" onclick="showPage('detect')">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+        <circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/>
+      </svg>
+      ML Detection
+      <div class="tab-dot"></div>
+    </button>
+  </nav>
+
+  <div class="topbar-right">
+    <div class="sys-time">
+      <span>SYS</span>
+      <b id="clock">--:--:--</b>
+      <span style="color:var(--border2)">|</span>
+      <span>UP</span>
+      <b id="uptime">00:00:00</b>
+    </div>
+    <div class="conn-pill offline" id="conn-pill">
+      <div class="conn-pip" id="conn-pip"></div>
+      <span id="conn-text">Offline</span>
+    </div>
+  </div>
+</div>
+
+<!-- ══════════════════════════════════════════
+     PAGE 1 — VIDEO STREAM
+═══════════════════════════════════════════ -->
+<div class="page active" id="page-stream">
+
+  <!-- Sidebar -->
+  <div class="stream-sidebar">
+    <div class="sidebar-head">
+      <div class="sidebar-section-title">Camera Configuration</div>
+    </div>
+    <div class="sidebar-body">
+
+      <!-- Mini preview -->
+      <div class="cam-preview-wrap" id="mini-cam">
+        <div class="cam-corner tl"></div>
+        <div class="cam-corner tr"></div>
+        <div class="cam-corner bl"></div>
+        <div class="cam-corner br"></div>
+        <div class="cam-badge"><div class="rec-dot"></div> CAM-01</div>
+        <div class="stream-badge-live" id="mini-live-badge">STREAMING</div>
+        <div class="cam-idle-state" id="mini-idle">
+          <div class="cam-ring">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none">
+              <circle cx="12" cy="12" r="3"/>
+              <path d="M20.188 10.934A8 8 0 1 1 3.812 10.934"/>
+            </svg>
+          </div>
+          <div class="cam-idle-txt">No feed active</div>
+        </div>
+        <img id="mini-stream-img" alt="" style="position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:none;z-index:1"/>
+      </div>
+
+      <!-- URL input -->
+      <div class="form-block">
+        <label class="form-label">Stream URL</label>
+        <div class="input-row">
+          <input class="url-input" id="stream-url" placeholder="192.168.x.x or full URL"/>
+          <button class="btn btn-primary" id="btn-connect" onclick="toggleStream()">Connect</button>
+        </div>
+      </div>
+
+      <!-- Presets -->
+      <div class="form-block">
+        <label class="form-label">Quick Presets</label>
+        <div class="presets-grid">
+          <button class="preset" onclick="applyPreset(8080,'/video')">:8080/video</button>
+          <button class="preset" onclick="applyPreset(8080,'/shot.jpg')">:8080/shot.jpg</button>
+          <button class="preset" onclick="applyPreset(5000,'/video_feed')">:5000/video_feed</button>
+          <button class="preset" onclick="applyPreset(4747,'/video')">:4747/video</button>
+        </div>
+      </div>
+
+      <div class="divider" data-label="AUTO DISCOVER"></div>
+
+      <!-- Scan -->
+      <button class="btn btn-ghost" id="btn-scan" onclick="scanPorts()">⟳ Scan Ports Automatically</button>
+      <div class="scan-box" id="scan-box">
+        <div class="scan-box-head">Discovered Endpoints</div>
+        <div id="scan-list"></div>
+      </div>
+
+      <div class="hint" style="margin-top:14px">
+        All streams route through <b>server.py proxy</b> — no CORS issues.<br>
+        Supports MJPEG, snapshot, and raw video feeds.
+      </div>
+
+      <div class="demo-notice" id="demo-notice">
+        ⚠ Demo mode — server.py is offline. Showing simulated detections.
+      </div>
+
+    </div>
+  </div>
+
+  <!-- Main viewport -->
+  <div class="stream-main">
+    <div class="stream-header">
+      <div class="stream-header-title">Live Feed</div>
+      <div class="status-row">
+        <div class="status-tag" id="stream-status-tag">STANDBY</div>
+        <div class="info-chip">YOLO <b id="yolo-status">Inactive</b></div>
+      </div>
+    </div>
+
+    <div class="stream-viewport">
+      <div class="viewport-frame" id="viewport-frame">
+        <!-- Scan line (active during stream) -->
+        <div class="scan-line" id="scan-line"></div>
+
+        <!-- Corners -->
+        <div class="cam-corner tl big-corners" style="width:24px;height:24px;top:12px;left:12px;border-top:2px solid var(--red);border-left:2px solid var(--red)"></div>
+        <div class="cam-corner tr big-corners" style="width:24px;height:24px;top:12px;right:12px;border-top:2px solid var(--red);border-right:2px solid var(--red)"></div>
+        <div class="cam-corner bl big-corners" style="width:24px;height:24px;bottom:12px;left:12px;border-bottom:2px solid var(--red);border-left:2px solid var(--red)"></div>
+        <div class="cam-corner br big-corners" style="width:24px;height:24px;bottom:12px;right:12px;border-bottom:2px solid var(--red);border-right:2px solid var(--red)"></div>
+
+        <!-- Overlay CAM label -->
+        <div class="cam-badge" style="position:absolute;top:14px;left:16px;z-index:10">
+          <div class="rec-dot" id="main-rec-dot" style="opacity:.3"></div>
+          <span>CAM-01</span>
+        </div>
+
+        <!-- Idle state -->
+        <div class="viewport-idle" id="main-idle">
+          <div class="viewport-idle-ring">
+            <svg width="36" height="36" viewBox="0 0 24 24" fill="none">
+              <circle cx="12" cy="12" r="3"/><path d="M20 12a8 8 0 1 0-8 8"/>
+            </svg>
+          </div>
+          <div class="viewport-idle-title">No Signal</div>
+          <div class="viewport-idle-sub">Configure a stream URL in the sidebar panel</div>
+        </div>
+
+        <!-- Stream img -->
+        <img id="main-stream-img" alt="live stream" onerror="onStreamError()"/>
+
+        <!-- Error -->
+        <div id="main-stream-err" style="display:none;position:absolute;inset:0;flex-direction:column;align-items:center;justify-content:center;gap:10px;background:var(--bg);z-index:6">
+          <span style="font-family:var(--font-display);font-size:48px;color:var(--red)">NO SIGNAL</span>
+          <span id="main-err-detail" style="font-family:var(--font-mono);font-size:11px;color:var(--sub)"></span>
+        </div>
+      </div>
+    </div>
+
+    <div class="stream-infobar">
+      <div class="info-chip">
+        <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="2"/><circle cx="12" cy="12" r="9"/></svg>
+        Protocol <b id="info-proto">—</b>
+      </div>
+      <div class="info-sep"></div>
+      <div class="info-chip">Target <b id="info-target">—</b></div>
+      <div class="info-sep"></div>
+      <div class="info-chip">Proxy <b id="info-proxy">server.py:5000</b></div>
+      <div class="info-sep"></div>
+      <div class="info-chip">Model <b>YOLOv8n</b></div>
+    </div>
+  </div>
+
+</div>
+
+<!-- ══════════════════════════════════════════
+     PAGE 2 — ML DETECTION
+═══════════════════════════════════════════ -->
+<div class="page" id="page-detect">
+
+  <!-- Left stats -->
+  <div class="detect-aside">
+    <div class="detect-aside-head">
+      <div class="sidebar-section-title">Detection Stats</div>
+    </div>
+    <div class="detect-aside-body">
+      <div class="stat-cards">
+        <div class="stat-card total" style="grid-column:span 2">
+          <div class="stat-val" id="cnt-total">0</div>
+          <div class="stat-key">Total Detections</div>
+        </div>
+        <div class="stat-card human">
+          <div class="stat-val" id="cnt-human">0</div>
+          <div class="stat-key">Humans</div>
+        </div>
+        <div class="stat-card animal">
+          <div class="stat-val" id="cnt-animal">0</div>
+          <div class="stat-key">Animals</div>
+        </div>
+        <div class="stat-card vehicle" style="grid-column:span 2">
+          <div class="stat-val" id="cnt-vehicle">0</div>
+          <div class="stat-key">Vehicles</div>
+        </div>
+      </div>
+
+      <div class="divider" style="margin:18px 0" data-label="TIMELINE"></div>
+
+      <div class="sidebar-section-title" style="margin-bottom:10px">Recent Events</div>
+      <div class="timeline" id="tl-list">
+        <div style="font-family:var(--font-mono);font-size:10px;color:var(--dim);padding:4px 0">No events yet</div>
+      </div>
+
+      <div class="divider" style="margin:18px 0" data-label="SYSTEM"></div>
+
+      <div class="syslog-wrap">
+        <div class="syslog-head">System Log</div>
+        <div class="syslog" id="syslog"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Detection feed -->
+  <div class="detect-feed-wrap">
+    <div class="detect-feed-header">
+      <div class="detect-feed-title">Detection Feed</div>
+      <div class="detect-meta" style="margin-left:auto">
+        <span id="detect-count">0 events</span>
+      </div>
+      <button class="btn-sm" onclick="clearFeed()">Clear Feed</button>
+    </div>
+    <div class="detect-feed" id="detect-feed">
+      <div class="empty-state" id="empty-state">
+        <div class="empty-ico">👁</div>
+        <div class="empty-title">Awaiting Detection</div>
+        <div class="empty-sub">Real-time YOLO events will appear here</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Right analytics -->
+  <div class="detect-right">
+    <div class="detect-right-head">
+      <div class="sidebar-section-title">Detection Breakdown</div>
+    </div>
+    <div class="detect-right-body">
+      <div class="sidebar-section-title" style="margin-bottom:10px">Distribution</div>
+      <div class="bar-chart">
+        <div class="bar-row">
+          <div class="bar-label-row">
+            <span class="bar-label">Human</span>
+            <span class="bar-val" id="bar-human-val">0%</span>
+          </div>
+          <div class="bar-track"><div class="bar-fill human" id="bar-human" style="width:0%"></div></div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-label-row">
+            <span class="bar-label">Animal</span>
+            <span class="bar-val" id="bar-animal-val">0%</span>
+          </div>
+          <div class="bar-track"><div class="bar-fill animal" id="bar-animal" style="width:0%"></div></div>
+        </div>
+        <div class="bar-row">
+          <div class="bar-label-row">
+            <span class="bar-label">Vehicle</span>
+            <span class="bar-val" id="bar-vehicle-val">0%</span>
+          </div>
+          <div class="bar-track"><div class="bar-fill vehicle" id="bar-vehicle" style="width:0%"></div></div>
+        </div>
+      </div>
+
+      <div class="divider" style="margin:20px 0" data-label="LAST DETECTION"></div>
+
+      <div id="last-detection" style="font-family:var(--font-mono);font-size:10px;color:var(--dim)">None</div>
+    </div>
+  </div>
+
+</div>
+
+<div id="toasts"></div>
+
+<script>
+// ── Constants ──────────────────────────────────────────────────────────────
+const ICONS  = { Human:'🧍', Animal:'🐾', Vehicle:'🚗' };
+const LABELS = { Human:'HUMAN DETECTED', Animal:'ANIMAL DETECTED', Vehicle:'VEHICLE DETECTED' };
+const counts = { Human:0, Animal:0, Vehicle:0 };
+const pad    = n => String(n).padStart(2,'0');
+let connected  = false;
+let streaming  = false;
+let demoTimer  = null;
+let feedCount  = 0;
+const startTime = Date.now();
+let currentURL  = '';
+
+// ── Page navigation ────────────────────────────────────────────────────────
+function showPage(name){
+  document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.nav-tab').forEach(t => t.classList.remove('active'));
+  document.getElementById('page-'+name).classList.add('active');
+  document.getElementById('tab-'+name).classList.add('active');
+}
+
+// ── Clock ──────────────────────────────────────────────────────────────────
+function tick(){
+  const n = new Date();
+  document.getElementById('clock').textContent =
+    `${pad(n.getHours())}:${pad(n.getMinutes())}:${pad(n.getSeconds())}`;
+  const s = Math.floor((Date.now()-startTime)/1000);
+  document.getElementById('uptime').textContent =
+    `${pad(Math.floor(s/3600))}:${pad(Math.floor(s%3600/60))}:${pad(s%60)}`;
+}
+setInterval(tick,1000); tick();
+
+// ── Syslog ─────────────────────────────────────────────────────────────────
+function log(msg, type=''){
+  const el = document.getElementById('syslog');
+  const n  = new Date();
+  const t  = `${pad(n.getHours())}:${pad(n.getMinutes())}:${pad(n.getSeconds())}`;
+  const row = document.createElement('div');
+  row.className = 'log-row';
+  row.innerHTML = `<span class="log-t">${t}</span><span class="log-m ${type}">${msg}</span>`;
+  el.appendChild(row);
+  el.scrollTop = el.scrollHeight;
+  if(el.children.length > 80) el.removeChild(el.firstChild);
+}
+
+// ── Connection ─────────────────────────────────────────────────────────────
+function setConn(online){
+  connected = online;
+  const pill = document.getElementById('conn-pill');
+  const pip  = document.getElementById('conn-pip');
+  pill.className = 'conn-pill ' + (online ? 'live' : 'offline');
+  pip.className  = 'conn-pip ' + (online ? 'blink' : '');
+  document.getElementById('conn-text').textContent = online ? 'Live · YOLO' : 'Offline';
+  document.getElementById('yolo-status').textContent = online ? 'Active' : 'Inactive';
+}
+
+// ── Toast ──────────────────────────────────────────────────────────────────
+function showToast(ev){
+  const z = document.getElementById('toasts');
+  const t = document.createElement('div');
+  t.className = `toast ${ev.type}`;
+  t.innerHTML = `<span class="toast-ico">${ICONS[ev.type]}</span>
+    <div>
+      <div class="toast-label">${LABELS[ev.type]}</div>
+      <div class="toast-sub">${ev.camera} · ${ev.confidence}% confidence</div>
+    </div>`;
+  z.appendChild(t);
+  setTimeout(() => t.remove(), 3400);
+}
+
+// ── Stats & bars ───────────────────────────────────────────────────────────
+function updateStats(){
+  document.getElementById('cnt-human').textContent   = counts.Human;
+  document.getElementById('cnt-animal').textContent  = counts.Animal;
+  document.getElementById('cnt-vehicle').textContent = counts.Vehicle;
+  const total = counts.Human + counts.Animal + counts.Vehicle;
+  document.getElementById('cnt-total').textContent = total;
+  document.getElementById('detect-count').textContent = feedCount + ' event' + (feedCount === 1 ? '' : 's');
+
+  const pct = t => total ? Math.round(counts[t]/total*100) : 0;
+  ['Human','Animal','Vehicle'].forEach(t => {
+    const p = pct(t);
+    const key = t.toLowerCase();
+    const bar = document.getElementById('bar-'+key);
+    const val = document.getElementById('bar-'+key+'-val');
+    if(bar){ bar.style.width = p+'%'; }
+    if(val){ val.textContent = p+'%'; }
+  });
+}
+
+// ── Alert card ─────────────────────────────────────────────────────────────
+function addCard(ev){
+  const feed  = document.getElementById('detect-feed');
+  const empty = document.getElementById('empty-state');
+  if(empty) empty.remove();
+
+  const n  = new Date(ev.timestamp);
+  const ts = `${pad(n.getHours())}:${pad(n.getMinutes())}:${pad(n.getSeconds())}`;
+
+  const card = document.createElement('div');
+  card.className = `alert-card ${ev.type}`;
+  card.innerHTML = `
+    <div class="alert-stripe"></div>
+    <div class="alert-ico">${ICONS[ev.type]}</div>
+    <div class="alert-body">
+      <div class="alert-title">${LABELS[ev.type]}</div>
+      <div class="alert-sub">${ev.camera} · YOLOv8 Detection Engine</div>
+      <div class="tags">
+        <span class="tag conf">${ev.confidence}% confidence</span>
+        <span class="tag">${ev.camera}</span>
+        <span class="tag">${ev.type}</span>
+      </div>
+    </div>
+    <div class="alert-time">${ts}</div>`;
+
+  feed.insertAdjacentElement('afterbegin', card);
+  const all = feed.querySelectorAll('.alert-card');
+  if(all.length > 40) all[all.length-1].remove();
+
+  // Update last detection
+  document.getElementById('last-detection').innerHTML =
+    `<div style="color:var(--text);margin-bottom:4px">${ev.type}</div>
+     <div style="color:var(--sub)">${ts} · ${ev.confidence}% conf</div>
+     <div style="color:var(--dim);margin-top:2px">${ev.camera}</div>`;
+}
+
+// ── Timeline ───────────────────────────────────────────────────────────────
+function addTimeline(ev){
+  const tl  = document.getElementById('tl-list');
+  const nev = tl.querySelector('div[style]');
+  if(nev) nev.remove();
+
+  const n  = new Date(ev.timestamp);
+  const ts = `${pad(n.getHours())}:${pad(n.getMinutes())}:${pad(n.getSeconds())}`;
+
+  const row = document.createElement('div');
+  row.className = 'tl-row';
+  row.innerHTML = `<div class="tl-pip ${ev.type}"></div>
+    <div>
+      <div class="tl-label">${ev.type}</div>
+      <div class="tl-meta">${ev.camera} · ${ts} · ${ev.confidence}%</div>
+    </div>`;
+  tl.prepend(row);
+
+  const rows = tl.querySelectorAll('.tl-row');
+  if(rows.length > 10) rows[rows.length-1].remove();
+}
+
+// ── Main handler ───────────────────────────────────────────────────────────
+function handle(ev){
+  if(!['Human','Animal','Vehicle'].includes(ev.type)) return;
+  counts[ev.type]++;
+  feedCount++;
+  updateStats();
+  addCard(ev);
+  addTimeline(ev);
+  showToast(ev);
+  log(`${ev.type} — ${ev.confidence}% — ${ev.camera}`, ev.type==='Human' ? 'err' : ev.type==='Animal' ? 'ok' : 'warn');
+}
+
+// ── Clear feed ─────────────────────────────────────────────────────────────
+function clearFeed(){
+  const feed = document.getElementById('detect-feed');
+  feed.querySelectorAll('.alert-card').forEach(c => c.remove());
+  feedCount = 0;
+  updateStats();
+  if(!feed.querySelector('.empty-state')){
+    const e = document.createElement('div');
+    e.className = 'empty-state'; e.id = 'empty-state';
+    e.innerHTML = `<div class="empty-ico">👁</div>
+      <div class="empty-title">Awaiting Detection</div>
+      <div class="empty-sub">Real-time YOLO events will appear here</div>`;
+    feed.appendChild(e);
+  }
+}
+
+// ── Demo mode ──────────────────────────────────────────────────────────────
+function startDemo(){
+  if(demoTimer) return;
+  document.getElementById('demo-notice').style.display = 'block';
+  log('Demo mode — server offline', 'err');
+  const types = ['Human','Animal','Vehicle'];
+  demoTimer = setInterval(() => {
+    handle({
+      id:         `demo-${Date.now()}`,
+      type:       types[Math.floor(Math.random()*types.length)],
+      confidence: (Math.random()*20+75).toFixed(1),
+      timestamp:  new Date().toISOString(),
+      camera:     'CAM-01',
+    });
+  }, 3500);
+}
+
+// ── WebSocket ──────────────────────────────────────────────────────────────
+function connect(){
+  log('Connecting to server...', '');
+  try{
+    const s = io('http://localhost:5000', { timeout:4000, reconnection:true });
+    s.on('connect', () => {
+      setConn(true);
+      clearInterval(demoTimer); demoTimer = null;
+      document.getElementById('demo-notice').style.display = 'none';
+      log('Connected — YOLO feed active', 'ok');
+    });
+    s.on('disconnect', () => { setConn(false); log('Disconnected from server', 'err'); });
+    s.on('detection', handle);
+    s.on('history', evs => {
+      log(`Loaded ${evs.length} past events`, 'ok');
+      (evs||[]).slice(-10).forEach(handle);
+    });
+    s.on('connect_error', () => { setConn(false); startDemo(); });
+  } catch(e){ startDemo(); }
+}
+
+// ── Stream ─────────────────────────────────────────────────────────────────
+function buildURL(raw){
+  raw = raw.trim();
+  if(!raw) return null;
+  if(raw.startsWith('http://') || raw.startsWith('https://')) return raw;
+  return 'http://' + raw;
+}
+
+function applyPreset(port, path){
+  const inp = document.getElementById('stream-url');
+  let val = inp.value.trim().replace(/^https?:\/\//, '').split(':')[0].split('/')[0];
+  if(!val){ inp.focus(); return; }
+  inp.value = `http://${val}:${port}${path}`;
+}
+
+function toggleStream(){ streaming ? stopStream() : startStream(); }
+
+function startStream(){
+  const raw = document.getElementById('stream-url').value.trim();
+  if(!raw){ alert('Enter an IP or URL first.'); return; }
+  const url = buildURL(raw);
+  if(!url) return;
+
+  const proxyURL = 'http://localhost:5000/proxy_stream?url=' + encodeURIComponent(url);
+  currentURL = url;
+
+  const isSnap = /\.(jpg|jpeg|png)$/i.test(url.split('?')[0]);
+  const proto = isSnap ? 'SNAPSHOT' : 'MJPEG';
+
+  // Update info bar
+  document.getElementById('info-proto').textContent = proto;
+  document.getElementById('info-target').textContent = url.replace('http://','').split('/')[0];
+
+  // Main viewport
+  const mainImg  = document.getElementById('main-stream-img');
+  const mainIdle = document.getElementById('main-idle');
+  const mainErr  = document.getElementById('main-stream-err');
+  const scanLine = document.getElementById('scan-line');
+  const recDot   = document.getElementById('main-rec-dot');
+  const tag      = document.getElementById('stream-status-tag');
+
+  mainIdle.style.display = 'none';
+  mainErr.style.display  = 'none';
+  mainImg.style.display  = 'block';
+  mainImg.src = isSnap ? proxyURL + '&_t=' + Date.now() : proxyURL;
+  scanLine.style.display = 'block';
+  recDot.style.opacity = '1';
+  tag.textContent = 'STREAMING';
+  tag.className = 'status-tag on';
+
+  // Mini preview
+  const miniImg  = document.getElementById('mini-stream-img');
+  const miniIdle = document.getElementById('mini-idle');
+  const miniBadge = document.getElementById('mini-live-badge');
+  miniIdle.style.display = 'none';
+  miniImg.style.display  = 'block';
+  miniImg.src = mainImg.src;
+  miniBadge.style.display = 'block';
+
+  // Button
+  const btn = document.getElementById('btn-connect');
+  btn.textContent = 'Stop';
+  btn.className   = 'btn btn-primary stop';
+
+  streaming = true;
+  log('Stream started — ' + proto + ' via proxy', 'ok');
+}
+
+function stopStream(){
+  const mainImg  = document.getElementById('main-stream-img');
+  const mainIdle = document.getElementById('main-idle');
+  const scanLine = document.getElementById('scan-line');
+  const recDot   = document.getElementById('main-rec-dot');
+  const tag      = document.getElementById('stream-status-tag');
+  const miniImg  = document.getElementById('mini-stream-img');
+  const miniIdle = document.getElementById('mini-idle');
+  const miniBadge = document.getElementById('mini-live-badge');
+
+  mainImg.src = ''; mainImg.style.display = 'none';
+  mainIdle.style.display = 'flex';
+  scanLine.style.display = 'none';
+  recDot.style.opacity   = '.3';
+  tag.textContent = 'STANDBY';
+  tag.className   = 'status-tag';
+
+  miniImg.src = ''; miniImg.style.display = 'none';
+  miniIdle.style.display = 'flex';
+  miniBadge.style.display = 'none';
+
+  document.getElementById('info-proto').textContent  = '—';
+  document.getElementById('info-target').textContent = '—';
+
+  const btn = document.getElementById('btn-connect');
+  btn.textContent = 'Connect';
+  btn.className   = 'btn btn-primary';
+
+  streaming = false;
+  currentURL = '';
+  log('Stream stopped', '');
+}
+
+function onStreamError(){
+  if(!streaming) return;
+  const mainImg = document.getElementById('main-stream-img');
+  const mainErr = document.getElementById('main-stream-err');
+  const det     = document.getElementById('main-err-detail');
+  mainImg.style.display = 'none';
+  mainErr.style.display = 'flex';
+  det.textContent = connected
+    ? 'Cannot reach: ' + currentURL
+    : 'server.py is not running — start it first';
+  document.getElementById('stream-status-tag').textContent = 'ERROR';
+  document.getElementById('stream-status-tag').className = 'status-tag err';
+  log('Stream error — ' + (connected ? 'check IP/port' : 'server.py offline'), 'err');
+}
+
+// ── Port scanner ───────────────────────────────────────────────────────────
+async function scanPorts(){
+  const raw = document.getElementById('stream-url').value.trim()
+    .replace(/^https?:\/\//,'').split(':')[0].split('/')[0];
+  if(!raw){ alert('Enter an IP address first, then scan.'); return; }
+  if(!connected){ alert('server.py must be running to scan ports.'); return; }
+
+  const btn = document.getElementById('btn-scan');
+  btn.textContent = '⟳ Scanning...';
+  btn.disabled    = true;
+  log('Scanning ports on ' + raw + '...', '');
+
+  try{
+    const res  = await fetch(`http://localhost:5000/api/scan?ip=${raw}`);
+    const data = await res.json();
+    const box  = document.getElementById('scan-box');
+    const list = document.getElementById('scan-list');
+    list.innerHTML = '';
+    box.style.display = 'block';
+
+    const ok = (data.results||[]).filter(r => r.reachable);
+    if(!ok.length){
+      list.innerHTML = '<div class="scan-none">No open ports found — ensure same WiFi network</div>';
+      log('Scan: no open ports found', 'err');
+    } else {
+      ok.forEach(r => {
+        const row = document.createElement('button');
+        row.className = 'scan-item';
+        const good = r.status === 200;
+        row.innerHTML = `
+          <span class="scan-pip ${good?'ok':'warn'}"></span>
+          <span class="scan-url-txt">${r.url}</span>
+          <span class="scan-ct">${r.status}${r.content_type?' · '+r.content_type.split(';')[0]:''}</span>`;
+        row.onclick = () => {
+          document.getElementById('stream-url').value = r.url;
+          log('Selected: ' + r.url, 'ok');
+        };
+        list.appendChild(row);
+      });
+      const best = ok.find(r => r.status === 200);
+      if(best) document.getElementById('stream-url').value = best.url;
+      log(`Scan complete: ${ok.length} port(s) open`, 'ok');
+    }
+  } catch(e){ log('Scan failed: ' + e.message, 'err'); }
+
+  btn.textContent = '⟳ Scan Ports Automatically';
+  btn.disabled    = false;
+}
+
+// ── Key binding ────────────────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('stream-url')
+    .addEventListener('keydown', e => { if(e.key === 'Enter') startStream(); });
+});
+
+// ── Boot ───────────────────────────────────────────────────────────────────
+log('Sentinel surveillance system ready', 'ok');
+log('Initialising YOLO detection engine...', '');
+connect();
+setTimeout(() => { if(!connected) startDemo(); }, 5000);
+</script>
+</body>
+</html>

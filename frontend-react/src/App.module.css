@@ -1,0 +1,96 @@
+.shell {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  overflow: hidden;
+}
+
+/* ── Nav ── */
+.nav {
+  height: 52px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  display: flex;
+  align-items: center;
+  padding: 0 24px;
+  gap: 32px;
+  flex-shrink: 0;
+  position: relative;
+  z-index: 50;
+}
+
+.logo {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 800;
+  color: var(--text);
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  letter-spacing: -0.3px;
+  margin-right: 8px;
+}
+
+.logoIcon {
+  width: 28px;
+  height: 28px;
+  background: var(--red);
+  border-radius: 7px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #fff;
+  flex-shrink: 0;
+}
+
+.navLinks {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex: 1;
+}
+
+.navLink {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 6px 14px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--sub);
+  text-decoration: none;
+  transition: all 0.15s;
+}
+.navLink:hover { color: var(--text); background: var(--panel); }
+.navLink.active { color: var(--text); background: var(--panel); }
+
+/* ── Connection badge ── */
+.connBadge {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 5px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border2);
+  font-family: var(--font-mono);
+  font-size: 11px;
+  background: var(--panel);
+  color: var(--sub);
+  margin-left: auto;
+}
+.connBadge.live    { border-color: var(--green-border); color: var(--green); background: var(--green-dim); }
+.connBadge.offline { border-color: var(--red-border);   color: var(--red);   background: var(--red-dim); }
+
+.connDot {
+  width: 7px; height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+}
+.connDot.liveDot { animation: blink 1.6s ease-in-out infinite; }
+
+/* ── Main ── */
+.main {
+  flex: 1;
+  overflow: hidden;
+}
